@@ -308,11 +308,23 @@
         };
         pc.addEventListener("iceconnectionstatechange", update);
         update();
-        setTimeout(() => {
+        setTimeout(async () => {
           const st = pc.iceConnectionState;
-          if (st !== "connected" && st !== "completed" && remotes.get(id) === entry) {
-            setStatus(callStatus, `Still connecting to ${entry.name}. This usually means no relay server is reachable; add your own relay in the file (see MY_TURN).`, true);
-          }
+          if (st === "connected" || st === "completed" || remotes.get(id) !== entry) return;
+          let types = [];
+          try {
+            const stats = await pc.getStats();
+            const set = new Set();
+            stats.forEach(r => { if (r.type === "local-candidate" && r.candidateType) set.add(r.candidateType); });
+            types = [...set];
+          } catch (_) {}
+          const relay = types.includes("relay");
+          setStatus(callStatus,
+            `Still connecting to ${entry.name}. ` +
+            (relay
+              ? "Your phone reached a relay, so the problem may be on your friend's side."
+              : "Your phone could not reach any relay server. Check the MY_TURN credentials in the file.") +
+            ` [ICE: ${st}; found: ${types.join(", ") || "nothing"}]`, true);
         }, 15000);
       }
     });
