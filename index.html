@@ -119,6 +119,14 @@
   // ---------- Config ----------
   const MAX_PEOPLE = 6;                       // mesh audio: keep this small
   const PREFIX = "gh-audio-room-v1-";         // change to make your rooms unique to you
+  // Paste your own TURN servers here (e.g. from a free Metered.ca account).
+  // Example entry:
+  //   { urls: "turn:global.relay.metered.ca:443", username: "YOUR_USERNAME", credential: "YOUR_PASSWORD" },
+  //   { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "YOUR_USERNAME", credential: "YOUR_PASSWORD" },
+  // Everyone who opens this page uses them, so both phones get the relay.
+  const MY_TURN = [
+  ];
+
   const ICE = { iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
@@ -126,7 +134,8 @@
     // These are PeerJS's free public relays (shared, best effort). For a
     // dependable setup, replace them with your own TURN credentials.
     { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
-      username: "peerjs", credential: "peerjsp" }
+      username: "peerjs", credential: "peerjsp" },
+    ...MY_TURN
   ]};
 
   // ---------- Elements ----------
@@ -299,6 +308,12 @@
         };
         pc.addEventListener("iceconnectionstatechange", update);
         update();
+        setTimeout(() => {
+          const st = pc.iceConnectionState;
+          if (st !== "connected" && st !== "completed" && remotes.get(id) === entry) {
+            setStatus(callStatus, `Still connecting to ${entry.name}. This usually means no relay server is reachable; add your own relay in the file (see MY_TURN).`, true);
+          }
+        }, 15000);
       }
     });
     call.on("close", () => removeRemote(id, call));
