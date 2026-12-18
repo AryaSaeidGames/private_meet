@@ -69,6 +69,7 @@
   .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; transition: background .1s, box-shadow .1s; }
   li.speaking .dot { background: var(--accent); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent); }
   li.muted .name::after { content: " (muted)"; color: var(--muted); }
+  li.connecting .name::after { content: " (connecting…)"; color: var(--muted); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -120,9 +121,12 @@
   const PREFIX = "gh-audio-room-v1-";         // change to make your rooms unique to you
   const ICE = { iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" }
-    // For reliability on strict mobile networks, add a TURN server here:
-    // { urls: "turn:YOUR_TURN_HOST:3478", username: "user", credential: "pass" }
+    { urls: "stun:stun1.l.google.com:19302" },
+    // Relay servers: needed when a phone is on mobile data or strict Wi-Fi.
+    // These are PeerJS's free public relays (shared, best effort). For a
+    // dependable setup, replace them with your own TURN credentials.
+    { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
+      username: "peerjs", credential: "peerjsp" }
   ]};
 
   // ---------- Elements ----------
@@ -280,6 +284,22 @@
       entry.analyser = makeAnalyser(stream);
       entry.li = addPerson(entry.name, false);
       updateCount();
+
+      const pc = call.peerConnection;
+      if (pc) {
+        const update = () => {
+          const st = pc.iceConnectionState;
+          const ok = st === "connected" || st === "completed";
+          if (entry.li) entry.li.classList.toggle("connecting", !ok && st !== "failed" && st !== "closed");
+          if (st === "failed") {
+            setStatus(callStatus, `Couldn't connect audio with ${entry.name}. Their network may be blocking it.`, true);
+          } else if (ok) {
+            setStatus(callStatus, "");
+          }
+        };
+        pc.addEventListener("iceconnectionstatechange", update);
+        update();
+      }
     });
     call.on("close", () => removeRemote(id, call));
     call.on("error", () => removeRemote(id, call));
