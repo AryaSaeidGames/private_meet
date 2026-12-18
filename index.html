@@ -1,455 +1,262 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Audio Room</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Private Voice</title>
+
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+
 <style>
-  :root {
-    --bg: #f3f5f2;
-    --surface: #ffffff;
-    --ink: #1b2420;
-    --muted: #66726c;
-    --line: #d9dfda;
-    --accent: #1f6f5c;
-    --accent-ink: #ffffff;
-    --danger: #b3382c;
-    color-scheme: light;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #121815;
-      --surface: #1a2220;
-      --ink: #e8efea;
-      --muted: #8fa097;
-      --line: #2a3531;
-      --accent: #4fc3a1;
-      --accent-ink: #0c1512;
-      --danger: #ef7a6c;
-      color-scheme: dark;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--bg);
-    color: var(--ink);
-    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
-  }
-  main { max-width: 460px; margin: 0 auto; padding: 28px 20px 40px; }
-  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
-  p.sub { color: var(--muted); margin: 0 0 24px; }
-  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
-  input {
-    width: 100%; padding: 14px; font-size: 17px; /* 16px+ stops iOS zoom */
-    border: 1px solid var(--line); border-radius: 10px;
-    background: var(--surface); color: var(--ink);
-  }
-  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  button {
-    font: inherit; font-weight: 600; cursor: pointer;
-    border: 0; border-radius: 12px; padding: 15px 18px;
-    background: var(--accent); color: var(--accent-ink);
-  }
-  button.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-  button.danger { background: var(--danger); color: #fff; }
-  .full { width: 100%; margin-top: 22px; }
-  .hidden { display: none !important; }
-  .status { color: var(--muted); font-size: 15px; min-height: 22px; margin-top: 12px; }
-  .status.err { color: var(--danger); }
+* { box-sizing: border-box; }
 
-  .room-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .room-head h1 { word-break: break-all; }
-  .count { color: var(--muted); font-size: 15px; white-space: nowrap; }
+body {
+    margin: 0;
+    background: #101114;
+    color: white;
+    font-family: Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
 
-  ul#people { list-style: none; margin: 18px 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  ul#people li { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  ul#people li:last-child { border-bottom: 0; }
-  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; transition: background .1s, box-shadow .1s; }
-  li.speaking .dot { background: var(--accent); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent); }
-  li.muted .name::after { content: " (muted)"; color: var(--muted); }
-  li.connecting .name::after { content: " (connecting…)"; color: var(--muted); }
-  .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.container {
+    width: 90%;
+    max-width: 380px;
+    text-align: center;
+    background: #1b1d23;
+    padding: 35px 25px;
+    border-radius: 18px;
+}
 
-  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .share { margin-top: 18px; font-size: 14px; color: var(--muted); }
-  .share button { margin-top: 8px; width: 100%; }
+h1 { margin-top: 0; }
+
+#status {
+    color: #aaa;
+    margin: 25px 0;
+    min-height: 22px;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 9px;
+    font-size: 16px;
+    cursor: pointer;
+    margin-top: 12px;
+}
+
+#join {
+    background: #5865f2;
+    color: white;
+}
+
+#hangup {
+    background: #e04444;
+    color: white;
+    display: none;
+}
+
+#speaker {
+    background: #333844;
+    color: white;
+    display: none;
+}
 </style>
 </head>
+
 <body>
-<main>
 
-  <!-- Join screen -->
-  <section id="join">
-    <h1>Audio room</h1>
-    <p class="sub">Voice only. Share the link and talk from any browser.</p>
-    <label for="name">Your name</label>
-    <input id="name" autocomplete="nickname" maxlength="24" placeholder="e.g. Sam">
-    <label for="room">Room name</label>
-    <input id="room" autocapitalize="none" autocorrect="off" maxlength="32" placeholder="e.g. friday-chat">
-    <button id="joinBtn" class="full">Join room</button>
-    <div id="joinStatus" class="status" role="status"></div>
-  </section>
+<div class="container">
+    <h1>Private Voice</h1>
+    <p>Two-person voice chat</p>
 
-  <!-- In-call screen -->
-  <section id="call" class="hidden">
-    <div class="room-head">
-      <h1 id="roomTitle"></h1>
-      <span class="count" id="count"></span>
-    </div>
-    <ul id="people"></ul>
-    <div class="controls">
-      <button id="muteBtn" class="ghost">Mute</button>
-      <button id="leaveBtn" class="danger">Leave</button>
-    </div>
-    <div class="share">
-      Invite people with this link:
-      <button id="copyBtn" class="ghost">Copy invite link</button>
-    </div>
-    <div id="callStatus" class="status" role="status"></div>
-  </section>
+    <div id="status">Ready to connect</div>
 
-  <div id="audioHost"></div>
-</main>
+    <button id="join">Join Voice Chat</button>
+    <button id="speaker">Enable Speaker</button>
+    <button id="hangup">Leave Call</button>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+</div>
+
 <script>
-(() => {
-  // ---------- Config ----------
-  const MAX_PEOPLE = 6;                       // mesh audio: keep this small
-  const PREFIX = "gh-audio-room-v1-";         // change to make your rooms unique to you
-  // Paste your own TURN servers here (e.g. from a free Metered.ca account).
-  // Example entry:
-  //   { urls: "turn:global.relay.metered.ca:443", username: "YOUR_USERNAME", credential: "YOUR_PASSWORD" },
-  //   { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "YOUR_USERNAME", credential: "YOUR_PASSWORD" },
-  // Everyone who opens this page uses them, so both phones get the relay.
-  const MY_TURN = [
-  ];
+const ROOM_ID = "aryasaeidgames-private-voice-2026";
 
-  const ICE = { iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    // Relay servers: needed when a phone is on mobile data or strict Wi-Fi.
-    // These are PeerJS's free public relays (shared, best effort). For a
-    // dependable setup, replace them with your own TURN credentials.
-    { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
-      username: "peerjs", credential: "peerjsp" },
-    ...MY_TURN
-  ]};
+const statusText = document.getElementById("status");
+const joinButton = document.getElementById("join");
+const hangupButton = document.getElementById("hangup");
+const speakerButton = document.getElementById("speaker");
+const remoteAudio = document.getElementById("remoteAudio");
 
-  // ---------- Elements ----------
-  const $ = id => document.getElementById(id);
-  const joinEl = $("join"), callEl = $("call");
-  const nameIn = $("name"), roomIn = $("room");
-  const joinStatus = $("joinStatus"), callStatus = $("callStatus");
-  const peopleEl = $("people"), countEl = $("count");
-  const muteBtn = $("muteBtn");
+let peer = null;
+let localStream = null;
+let activeCall = null;
+let stopped = false;
 
-  // ---------- State ----------
-  let peer = null, localStream = null, audioCtx = null;
-  let room = "", myName = "", mySlot = -1;
-  let muted = false;
-  const remotes = new Map(); // peerId -> { call, audio, name, li, analyser }
-  const names = new Map();   // peerId -> display name
-  let selfLi = null, selfAnalyser = null;
-  let raf = 0;
+function status(message) {
+    statusText.textContent = message;
+}
 
-  // ---------- Setup from URL / storage ----------
-  const params = new URLSearchParams(location.search);
-  roomIn.value = clean(params.get("room") || "");
-  try { nameIn.value = localStorage.getItem("ar-name") || ""; } catch (_) {}
+function attachCall(call) {
+    if (activeCall && activeCall !== call) {
+        call.close();
+        return;
+    }
 
-  function clean(s) { return s.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32); }
-  const slotId = n => `${PREFIX}${room}-${n}`;
-  const setStatus = (el, msg, err) => { el.textContent = msg || ""; el.classList.toggle("err", !!err); };
+    activeCall = call;
+    status("Connecting audio...");
 
-  // ---------- Join ----------
-  $("joinBtn").addEventListener("click", async () => {
-    room = clean(roomIn.value);
-    myName = nameIn.value.trim() || "Guest";
-    if (!room) return setStatus(joinStatus, "Enter a room name (letters, numbers, dashes).", true);
-    try { localStorage.setItem("ar-name", myName); } catch (_) {}
+    call.on("stream", async (remoteStream) => {
+        remoteAudio.srcObject = remoteStream;
 
-    $("joinBtn").disabled = true;
-    setStatus(joinStatus, "Requesting microphone…");
+        try {
+            await remoteAudio.play();
+            status("Connected! Voice chat is active.");
+        } catch (error) {
+            status("Connected! Tap Enable Speaker.");
+            speakerButton.style.display = "block";
+        }
+    });
 
-    // iOS only lets audio start inside the tap itself, and the microphone
-    // prompt uses that tap up, so create the AudioContext before asking.
-    const AC = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AC();
-    audioCtx.resume().catch(() => {});
+    call.on("close", () => {
+        if (activeCall === call) {
+            activeCall = null;
+            remoteAudio.srcObject = null;
+
+            if (!stopped) {
+                status("Friend disconnected.");
+            }
+        }
+    });
+
+    call.on("error", (error) => {
+        status("Call error: " + error.message);
+    });
+}
+
+async function startChat() {
+    stopped = false;
+    joinButton.disabled = true;
+    status("Requesting microphone...");
 
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error("This browser can't access the microphone. Open the page over https in Safari.");
-      }
-      localStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false
-      });
-    } catch (e) {
-      try { audioCtx.close(); } catch (_) {}
-      audioCtx = null;
-      $("joinBtn").disabled = false;
-      return setStatus(joinStatus, "Microphone blocked. Allow access in your browser settings and try again.", true);
+        localStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true
+            },
+            video: false
+        });
+
+        status("Connecting to voice server...");
+        createPeer(true);
+    } catch (error) {
+        status("Microphone error: " + error.message);
+        joinButton.disabled = false;
+    }
+}
+
+function createPeer(tryRoomId) {
+    peer = tryRoomId ? new Peer(ROOM_ID) : new Peer();
+
+    peer.on("open", (id) => {
+        if (stopped) return;
+
+        if (tryRoomId) {
+            status("Room created. Waiting for your friend...");
+        } else {
+            status("Joining existing room...");
+            const call = peer.call(ROOM_ID, localStream);
+
+            if (call) {
+                attachCall(call);
+            } else {
+                status("Could not start call.");
+            }
+        }
+    });
+
+    peer.on("call", (call) => {
+        if (stopped) {
+            call.close();
+            return;
+        }
+
+        call.answer(localStream);
+        attachCall(call);
+    });
+
+    peer.on("error", (error) => {
+        if (stopped) return;
+
+        if (tryRoomId && error.type === "unavailable-id") {
+            status("Room already exists. Joining...");
+            peer.destroy();
+            createPeer(false);
+            return;
+        }
+
+        status("Connection error: " + error.message);
+        joinButton.disabled = false;
+    });
+
+    peer.on("disconnected", () => {
+        if (!stopped) {
+            status("Disconnected from voice server.");
+        }
+    });
+}
+
+function leaveChat() {
+    stopped = true;
+
+    if (activeCall) {
+        activeCall.close();
+        activeCall = null;
     }
 
-    if (audioCtx.state !== "running") audioCtx.resume().catch(() => {});
+    if (peer) {
+        peer.destroy();
+        peer = null;
+    }
 
-    setStatus(joinStatus, "Joining room…");
+    if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+    }
+
+    remoteAudio.srcObject = null;
+
+    joinButton.disabled = false;
+    hangupButton.style.display = "none";
+    speakerButton.style.display = "none";
+    joinButton.style.display = "block";
+
+    status("You left the voice chat.");
+}
+
+joinButton.onclick = async () => {
+    joinButton.style.display = "none";
+    hangupButton.style.display = "block";
+    await startChat();
+};
+
+hangupButton.onclick = leaveChat;
+
+speakerButton.onclick = async () => {
     try {
-      await claimSlot();
-    } catch (e) {
-      cleanup();
-      $("joinBtn").disabled = false;
-      return setStatus(joinStatus, e.message || "Could not join. Try again.", true);
+        await remoteAudio.play();
+        speakerButton.style.display = "none";
+        status("Connected! Voice chat is active.");
+    } catch (error) {
+        status("Unable to enable speaker.");
     }
-
-    enterCallUI();
-    connectToOthers();
-  });
-
-  // Try slots 0..MAX-1 until one is free; that becomes our peer ID.
-  async function claimSlot() {
-    for (let n = 0; n < MAX_PEOPLE; n++) {
-      const p = await tryPeer(slotId(n));
-      if (p) { peer = p; mySlot = n; break; }
-    }
-    if (!peer) throw new Error(`Room is full (max ${MAX_PEOPLE} people).`);
-
-    peer.on("call", incoming => {
-      const callerName = (incoming.metadata && incoming.metadata.name) || "Guest";
-      setName(incoming.peer, callerName);
-      incoming.answer(localStream);
-      registerCall(incoming);
-      // A call answer can't carry metadata, so send our name over a data channel
-      try { peer.connect(incoming.peer, { metadata: { name: myName } }); } catch (_) {}
-    });
-    peer.on("connection", conn => {
-      const n = conn.metadata && conn.metadata.name;
-      if (n) setName(conn.peer, n);
-    });
-    peer.on("error", err => {
-      if (err.type === "peer-unavailable") return; // empty slot, expected
-      setStatus(callStatus, "Connection problem: " + err.type, true);
-    });
-    peer.on("disconnected", () => { try { peer.reconnect(); } catch (_) {} });
-  }
-
-  function tryPeer(id) {
-    return new Promise(resolve => {
-      const p = new Peer(id, { config: ICE });
-      let done = false;
-      const finish = v => { if (!done) { done = true; resolve(v); } };
-      p.on("open", () => finish(p));
-      p.on("error", err => {
-        if (err.type === "unavailable-id") { p.destroy(); finish(null); }
-        else if (!done) { p.destroy(); finish(null); }
-      });
-      setTimeout(() => { if (!done) { p.destroy(); finish(null); } }, 8000);
-    });
-  }
-
-  // New joiner calls every other slot; occupied ones answer.
-  function connectToOthers() {
-    for (let n = 0; n < MAX_PEOPLE; n++) {
-      if (n === mySlot) continue;
-      const call = peer.call(slotId(n), localStream, { metadata: { name: myName } });
-      if (call) registerCall(call);
-    }
-  }
-
-  // ---------- Remote audio ----------
-  function setName(id, name) {
-    names.set(id, name);
-    const e = remotes.get(id);
-    if (e) {
-      e.name = name;
-      if (e.li) e.li.querySelector(".name").textContent = name;
-    }
-  }
-
-  // An entry is only created once audio actually arrives, and a call may only
-  // remove its own entry (never a newer call from the same person).
-  function registerCall(call) {
-    const id = call.peer;
-
-    call.on("stream", stream => {
-      const existing = remotes.get(id);
-      if (existing && existing.call === call) return; // duplicate event
-      if (existing) removeRemote(id);                  // replace a stale call
-
-      const entry = { call, audio: null, name: names.get(id) || "Guest", li: null, analyser: null };
-      remotes.set(id, entry);
-
-      const a = document.createElement("audio");
-      a.autoplay = true;
-      a.setAttribute("playsinline", "");
-      a.srcObject = stream;
-      $("audioHost").appendChild(a);
-      a.play().catch(() => setStatus(callStatus, "Tap the screen to enable sound.", true));
-      entry.audio = a;
-      entry.analyser = makeAnalyser(stream);
-      entry.li = addPerson(entry.name, false);
-      updateCount();
-
-      const pc = call.peerConnection;
-      if (pc) {
-        const update = () => {
-          const st = pc.iceConnectionState;
-          const ok = st === "connected" || st === "completed";
-          if (entry.li) entry.li.classList.toggle("connecting", !ok && st !== "failed" && st !== "closed");
-          if (st === "failed") {
-            setStatus(callStatus, `Couldn't connect audio with ${entry.name}. Their network may be blocking it.`, true);
-          } else if (ok) {
-            setStatus(callStatus, "");
-          }
-        };
-        pc.addEventListener("iceconnectionstatechange", update);
-        update();
-        setTimeout(async () => {
-          const st = pc.iceConnectionState;
-          if (st === "connected" || st === "completed" || remotes.get(id) !== entry) return;
-          let types = [];
-          try {
-            const stats = await pc.getStats();
-            const set = new Set();
-            stats.forEach(r => { if (r.type === "local-candidate" && r.candidateType) set.add(r.candidateType); });
-            types = [...set];
-          } catch (_) {}
-          const relay = types.includes("relay");
-          setStatus(callStatus,
-            `Still connecting to ${entry.name}. ` +
-            (relay
-              ? "Your phone reached a relay, so the problem may be on your friend's side."
-              : "Your phone could not reach any relay server. Check the MY_TURN credentials in the file.") +
-            ` [ICE: ${st}; found: ${types.join(", ") || "nothing"}]`, true);
-        }, 15000);
-      }
-    });
-    call.on("close", () => removeRemote(id, call));
-    call.on("error", () => removeRemote(id, call));
-  }
-
-  function removeRemote(id, call) {
-    const e = remotes.get(id);
-    if (!e || (call && e.call !== call)) return;
-    remotes.delete(id);
-    if (e.audio) { e.audio.srcObject = null; e.audio.remove(); }
-    if (e.li) e.li.remove();
-    try { e.call.close(); } catch (_) {}
-    updateCount();
-  }
-
-  // ---------- UI ----------
-  function enterCallUI() {
-    joinEl.classList.add("hidden");
-    callEl.classList.remove("hidden");
-    $("roomTitle").textContent = room;
-    selfLi = addPerson(myName + " (you)", true);
-    selfAnalyser = makeAnalyser(localStream);
-    updateCount();
-    startMeter();
-    history.replaceState(null, "", `?room=${encodeURIComponent(room)}`);
-    requestWakeLock();
-  }
-
-  function addPerson(name, isSelf) {
-    const li = document.createElement("li");
-    li.innerHTML = '<span class="dot"></span><span class="name"></span>';
-    li.querySelector(".name").textContent = name;
-    if (isSelf) peopleEl.prepend(li); else peopleEl.appendChild(li);
-    return li;
-  }
-
-  function updateCount() {
-    const n = 1 + [...remotes.values()].filter(r => r.audio).length;
-    countEl.textContent = n === 1 ? "Just you" : `${n} people`;
-  }
-
-  muteBtn.addEventListener("click", () => {
-    muted = !muted;
-    localStream.getAudioTracks().forEach(t => (t.enabled = !muted));
-    muteBtn.textContent = muted ? "Unmute" : "Mute";
-    selfLi.classList.toggle("muted", muted);
-  });
-
-  $("leaveBtn").addEventListener("click", () => {
-    cleanup();
-    callEl.classList.add("hidden");
-    joinEl.classList.remove("hidden");
-    $("joinBtn").disabled = false;
-    setStatus(joinStatus, "");
-  });
-
-  $("copyBtn").addEventListener("click", async () => {
-    const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`;
-    try {
-      if (navigator.share) await navigator.share({ title: "Join my audio room", url });
-      else { await navigator.clipboard.writeText(url); setStatus(callStatus, "Link copied."); }
-    } catch (_) { setStatus(callStatus, url); }
-  });
-
-  // Tap anywhere to unlock audio playback if iOS blocked it
-  ["click", "touchend"].forEach(ev => document.addEventListener(ev, () => {
-    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
-    document.querySelectorAll("audio").forEach(a => a.paused && a.play().catch(() => {}));
-    if (callStatus.textContent.startsWith("Tap")) setStatus(callStatus, "");
-  }, { passive: true }));
-
-  // ---------- Speaking indicator ----------
-  function makeAnalyser(stream) {
-    try {
-      const src = audioCtx.createMediaStreamSource(stream);
-      const an = audioCtx.createAnalyser();
-      an.fftSize = 256;
-      src.connect(an); // not connected to destination, so no echo
-      return an;
-    } catch (_) { return null; }
-  }
-  const buf = new Uint8Array(128);
-  function level(an) {
-    if (!an) return 0;
-    an.getByteTimeDomainData(buf);
-    let max = 0;
-    for (let i = 0; i < buf.length; i++) max = Math.max(max, Math.abs(buf[i] - 128));
-    return max;
-  }
-  function startMeter() {
-    const tick = () => {
-      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
-      if (selfLi) selfLi.classList.toggle("speaking", !muted && level(selfAnalyser) > 6);
-      remotes.forEach(r => r.li && r.li.classList.toggle("speaking", level(r.analyser) > 6));
-      raf = requestAnimationFrame(tick);
-    };
-    tick();
-  }
-
-  // ---------- Misc ----------
-  let wake = null;
-  async function requestWakeLock() {
-    try { if ("wakeLock" in navigator) wake = await navigator.wakeLock.request("screen"); } catch (_) {}
-  }
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && peer) requestWakeLock();
-  });
-
-  function cleanup() {
-    cancelAnimationFrame(raf);
-    [...remotes.keys()].forEach(removeRemote);
-    if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
-    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-    if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
-    if (wake) { try { wake.release(); } catch (_) {} wake = null; }
-    peopleEl.innerHTML = "";
-    names.clear();
-    selfLi = null; selfAnalyser = null; muted = false; mySlot = -1;
-    muteBtn.textContent = "Mute";
-  }
-
-  window.addEventListener("pagehide", cleanup);
-})();
+};
 </script>
+
 </body>
 </html>
