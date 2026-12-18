@@ -138,6 +138,7 @@
   let room = "", myName = "", mySlot = -1;
   let muted = false;
   const remotes = new Map(); // peerId -> { call, audio, name, li, analyser }
+  const names = new Map();   // peerId -> display name
   let selfLi = null, selfAnalyser = null;
   let raf = 0;
 
@@ -160,6 +161,12 @@
     $("joinBtn").disabled = true;
     setStatus(joinStatus, "Requesting microphone…");
 
+    // iOS only lets audio start inside the tap itself, and the microphone
+    // prompt uses that tap up, so create the AudioContext before asking.
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    audioCtx.resume().catch(() => {});
+
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error("This browser can't access the microphone. Open the page over https in Safari.");
@@ -169,14 +176,13 @@
         video: false
       });
     } catch (e) {
+      try { audioCtx.close(); } catch (_) {}
+      audioCtx = null;
       $("joinBtn").disabled = false;
       return setStatus(joinStatus, "Microphone blocked. Allow access in your browser settings and try again.", true);
     }
 
-    // iOS needs the AudioContext created inside a tap
-    const AC = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AC();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (audioCtx.state !== "running") audioCtx.resume().catch(() => {});
 
     setStatus(joinStatus, "Joining room…");
     try {
@@ -200,8 +206,16 @@
     if (!peer) throw new Error(`Room is full (max ${MAX_PEOPLE} people).`);
 
     peer.on("call", incoming => {
+      const callerName = (incoming.metadata && incoming.metadata.name) || "Guest";
+      setName(incoming.peer, callerName);
       incoming.answer(localStream);
-      registerCall(incoming, (incoming.metadata && incoming.metadata.name) || "Guest");
+      registerCall(incoming);
+      // A call answer can't carry metadata, so send our name over a data channel
+      try { peer.connect(incoming.peer, { metadata: { name: myName } }); } catch (_) {}
+    });
+    peer.on("connection", conn => {
+      const n = conn.metadata && conn.metadata.name;
+      if (n) setName(conn.peer, n);
     });
     peer.on("error", err => {
       if (err.type === "peer-unavailable") return; // empty slot, expected
@@ -229,41 +243,55 @@
     for (let n = 0; n < MAX_PEOPLE; n++) {
       if (n === mySlot) continue;
       const call = peer.call(slotId(n), localStream, { metadata: { name: myName } });
-      if (call) registerCall(call, null);
+      if (call) registerCall(call);
     }
   }
 
   // ---------- Remote audio ----------
-  function registerCall(call, knownName) {
+  function setName(id, name) {
+    names.set(id, name);
+    const e = remotes.get(id);
+    if (e) {
+      e.name = name;
+      if (e.li) e.li.querySelector(".name").textContent = name;
+    }
+  }
+
+  // An entry is only created once audio actually arrives, and a call may only
+  // remove its own entry (never a newer call from the same person).
+  function registerCall(call) {
     const id = call.peer;
-    let entry = remotes.get(id);
-    if (entry) { try { entry.call.close(); } catch (_) {} removeRemote(id); }
-    entry = { call, audio: null, name: knownName || "Guest", li: null, analyser: null };
-    remotes.set(id, entry);
 
     call.on("stream", stream => {
-      if (entry.audio) return;
+      const existing = remotes.get(id);
+      if (existing && existing.call === call) return; // duplicate event
+      if (existing) removeRemote(id);                  // replace a stale call
+
+      const entry = { call, audio: null, name: names.get(id) || "Guest", li: null, analyser: null };
+      remotes.set(id, entry);
+
       const a = document.createElement("audio");
       a.autoplay = true;
       a.setAttribute("playsinline", "");
       a.srcObject = stream;
       $("audioHost").appendChild(a);
-      a.play().catch(() => setStatus(callStatus, "Tap anywhere to enable sound.", true));
+      a.play().catch(() => setStatus(callStatus, "Tap the screen to enable sound.", true));
       entry.audio = a;
       entry.analyser = makeAnalyser(stream);
       entry.li = addPerson(entry.name, false);
       updateCount();
     });
-    call.on("close", () => removeRemote(id));
-    call.on("error", () => removeRemote(id));
+    call.on("close", () => removeRemote(id, call));
+    call.on("error", () => removeRemote(id, call));
   }
 
-  function removeRemote(id) {
+  function removeRemote(id, call) {
     const e = remotes.get(id);
-    if (!e) return;
+    if (!e || (call && e.call !== call)) return;
+    remotes.delete(id);
     if (e.audio) { e.audio.srcObject = null; e.audio.remove(); }
     if (e.li) e.li.remove();
-    remotes.delete(id);
+    try { e.call.close(); } catch (_) {}
     updateCount();
   }
 
@@ -317,10 +345,11 @@
   });
 
   // Tap anywhere to unlock audio playback if iOS blocked it
-  document.addEventListener("click", () => {
+  ["click", "touchend"].forEach(ev => document.addEventListener(ev, () => {
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     document.querySelectorAll("audio").forEach(a => a.paused && a.play().catch(() => {}));
-  });
+    if (callStatus.textContent.startsWith("Tap")) setStatus(callStatus, "");
+  }, { passive: true }));
 
   // ---------- Speaking indicator ----------
   function makeAnalyser(stream) {
@@ -342,8 +371,9 @@
   }
   function startMeter() {
     const tick = () => {
-      if (selfLi) selfLi.classList.toggle("speaking", !muted && level(selfAnalyser) > 12);
-      remotes.forEach(r => r.li && r.li.classList.toggle("speaking", level(r.analyser) > 12));
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      if (selfLi) selfLi.classList.toggle("speaking", !muted && level(selfAnalyser) > 6);
+      remotes.forEach(r => r.li && r.li.classList.toggle("speaking", level(r.analyser) > 6));
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -366,6 +396,7 @@
     if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
     if (wake) { try { wake.release(); } catch (_) {} wake = null; }
     peopleEl.innerHTML = "";
+    names.clear();
     selfLi = null; selfAnalyser = null; muted = false; mySlot = -1;
     muteBtn.textContent = "Mute";
   }
